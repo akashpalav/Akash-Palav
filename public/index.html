@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="Aria" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <title>Aria - Style Assistant</title>
+  <style>
+    :root { --bg: #f7f5f2; --card: #fff; --ink: #1d1d1f; --muted: #8a8a8e; --accent: #7a5c3e; --user: #7a5c3e; }
+    * { box-sizing: border-box; }
+    html, body { height: 100%; margin: 0; }
+    body { font-family: -apple-system, system-ui, sans-serif; background: var(--bg); color: var(--ink);
+           display: flex; flex-direction: column; }
+    header { display: flex; justify-content: space-between; align-items: center;
+             padding: calc(env(safe-area-inset-top) + 12px) 16px 12px; background: var(--card);
+             border-bottom: 1px solid #e5e2dd; }
+    header h1 { font-size: 18px; margin: 0; }
+    header button { background: none; border: none; color: var(--accent); font-size: 15px; cursor: pointer; }
+    #chat { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 10px; }
+    .msg { max-width: 82%; padding: 10px 14px; border-radius: 18px; line-height: 1.4; font-size: 16px;
+           white-space: pre-wrap; word-wrap: break-word; }
+    .user { align-self: flex-end; background: var(--user); color: #fff; border-bottom-right-radius: 4px; }
+    .assistant { align-self: flex-start; background: var(--card); border-bottom-left-radius: 4px;
+                 box-shadow: 0 1px 2px rgba(0,0,0,.06); }
+    .typing { color: var(--muted); font-style: italic; }
+    .intro { text-align: center; color: var(--muted); margin: auto; padding: 20px; font-size: 15px; }
+    form { display: flex; gap: 8px; padding: 10px 12px calc(env(safe-area-inset-bottom) + 10px);
+           background: var(--card); border-top: 1px solid #e5e2dd; }
+    textarea { flex: 1; resize: none; border: 1px solid #d8d4ce; border-radius: 20px; padding: 10px 14px;
+               font: inherit; font-size: 16px; max-height: 120px; outline: none; }
+    button.send { background: var(--accent); color: #fff; border: none; border-radius: 20px;
+                  padding: 0 18px; font-size: 16px; cursor: pointer; }
+    button.send:disabled { opacity: .5; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Aria · Style</h1>
+    <button id="reset">New chat</button>
+  </header>
+
+  <div id="chat"></div>
+
+  <form id="form">
+    <textarea id="input" rows="1" placeholder="Ask about outfits, fit, or looks..."></textarea>
+    <button class="send" id="send" type="submit">Send</button>
+  </form>
+
+  <script>
+    const STORAGE_KEY = "aria-chat-history";
+    const chat = document.getElementById("chat");
+    const form = document.getElementById("form");
+    const input = document.getElementById("input");
+    const sendBtn = document.getElementById("send");
+
+    let history = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
+
+    function save() { localStorage.setItem(STORAGE_KEY, JSON.stringify(history)); }
+
+    function addBubble(role, text, extraClass = "") {
+      const div = document.createElement("div");
+      div.className = `msg ${role} ${extraClass}`.trim();
+      div.textContent = text;
+      chat.appendChild(div);
+      chat.scrollTop = chat.scrollHeight;
+      return div;
+    }
+
+    function render() {
+      chat.innerHTML = "";
+      if (!history.length) {
+        const intro = document.createElement("div");
+        intro.className = "intro";
+        intro.textContent = "Hi, I'm Aria. Tell me the occasion, the weather, or what you already own, and I'll help you put together a look.";
+        chat.appendChild(intro);
+      }
+      history.forEach(m => addBubble(m.role, m.content));
+    }
+
+    input.addEventListener("input", () => {
+      input.style.height = "auto";
+      input.style.height = Math.min(input.scrollHeight, 120) + "px";
+    });
+
+    input.addEventListener("keydown", e => {
+      if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); form.requestSubmit(); }
+    });
+
+    form.addEventListener("submit", async e => {
+      e.preventDefault();
+      const text = input.value.trim();
+      if (!text || sendBtn.disabled) return;
+
+      history.push({ role: "user", content: text });
+      save();
+      input.value = "";
+      input.style.height = "auto";
+      render();
+
+      sendBtn.disabled = true;
+      const typing = addBubble("assistant", "Aria is thinking...", "typing");
+
+      try {
+        const res = await fetch("/api/chat", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ messages: history }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "Request failed");
+        history.push({ role: "assistant", content: data.reply });
+        save();
+      } catch (err) {
+        history.push({ role: "assistant", content: "Sorry, I couldn't reply just now. " + err.message });
+      } finally {
+        typing.remove();
+        sendBtn.disabled = false;
+        render();
+        input.focus();
+      }
+    });
+
+    document.getElementById("reset").addEventListener("click", () => {
+      if (confirm("Start a new chat? This clears the current conversation.")) {
+        history = [];
+        save();
+        render();
+      }
+    });
+
+    render();
+  </script>
+</body>
+</html>
